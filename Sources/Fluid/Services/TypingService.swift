@@ -1424,6 +1424,14 @@ final class TypingService {
         return nsText.substring(with: NSRange(location: 0, length: safeLocation))
     }
 
+    /// Time the target app gets to read the clipboard after Cmd+V when the paste cannot be verified.
+    static let unverifiablePasteRestoreDelayMicros: useconds_t = 1_000_000
+
+    private static func hasObservableText(_ snapshot: FocusedTextSnapshot) -> Bool {
+        snapshot.value != nil || snapshot.selectedRange != nil
+            || snapshot.appScriptValue != nil || snapshot.appScriptSelectedRange != nil
+    }
+
     private struct AppScriptTextSnapshot {
         let value: String?
         let selectedRange: CFRange?
@@ -1434,8 +1442,11 @@ final class TypingService {
         expectedText: String,
         timeoutMicros: useconds_t
     ) -> PasteVerificationResult {
-        guard let snapshot else {
-            usleep(timeoutMicros)
+        // Without an observable text field (Electron apps such as bb) paste
+        // cannot be verified; holding the dictation in the clipboard for the
+        // full timeout hides the user's own clipboard and delays the next paste.
+        guard let snapshot, Self.hasObservableText(snapshot) else {
+            usleep(min(timeoutMicros, Self.unverifiablePasteRestoreDelayMicros))
             return .unavailable
         }
 
